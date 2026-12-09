@@ -7,6 +7,19 @@ services:
       XORLOOM_DB: /data/xorloom.sqlite
     volumes:
       - xorloom_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:14911/health')",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   xorloom_data:

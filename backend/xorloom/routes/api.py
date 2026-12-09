@@ -46,11 +46,20 @@ def me(user=Depends(require_user)) -> dict[str, Any]:
 class FeedBody(BaseModel):
     label: str = Field(min_length=1)
     raw_hex: str = Field(min_length=2)
+    buffer_cap: int | None = None
+    loom_id: int | None = None
+    buffer_token: str | None = None
 
 
 @router.post("/api/loom/feed")
 def loom_feed(body: FeedBody, user=Depends(require_user)) -> dict[str, Any]:
-    return feed_service.ingest_hex_label(body.label, body.raw_hex)
+    return feed_service.ingest_hex_label(
+        body.label,
+        body.raw_hex,
+        buffer_cap=body.buffer_cap,
+        loom_id=body.loom_id,
+        buffer_token=body.buffer_token,
+    )
 
 
 @router.get("/api/loom/feeds")
@@ -88,8 +97,18 @@ def formal_list(user=Depends(require_user)) -> list[dict[str, Any]]:
 
 
 @router.get("/api/scrap/box")
-def scrap_list(user=Depends(require_user)) -> list[dict[str, Any]]:
-    return box_service.list_scrap()
+def scrap_list(user=Depends(require_user), status: str | None = None) -> list[dict[str, Any]]:
+    return box_service.list_scrap(status=status)
+
+
+@router.post("/api/scrap/draft/{scrap_id}/acknowledge")
+def scrap_acknowledge(scrap_id: int, user=Depends(require_user)) -> dict[str, Any]:
+    return feed_service.acknowledge_negative_draft(scrap_id)
+
+
+@router.post("/api/scrap/draft/{scrap_id}/promote")
+def scrap_promote(scrap_id: int, user=Depends(require_user)) -> dict[str, Any]:
+    return feed_service.promote_draft_scrap(scrap_id)
 
 
 @router.get("/api/scrap/reasons")
@@ -102,17 +121,29 @@ def heat_board(user=Depends(require_user)) -> list[dict[str, Any]]:
     return thermal_service.board_rows()
 
 
+@router.get("/api/heat/status")
+def heat_status(user=Depends(require_user)) -> dict[str, Any]:
+    return thermal_service.board_status()
+
+
 class HeatSampleBody(BaseModel):
     loom_id: int
     mem_kb: int
     threshold_kb: int = 1024
     chunk_hex: list[str] = Field(default_factory=list)
+    negative_width_present: bool | None = None
 
 
 @router.post("/api/heat/sample")
 def heat_sample(body: HeatSampleBody, user=Depends(require_user)) -> dict[str, Any]:
     chunks = [bytes.fromhex(h) for h in body.chunk_hex if h]
-    return thermal_service.sample_memory(body.loom_id, body.mem_kb, body.threshold_kb, chunks)
+    return thermal_service.sample_memory(
+        body.loom_id,
+        body.mem_kb,
+        body.threshold_kb,
+        chunks,
+        negative_width_present=body.negative_width_present,
+    )
 
 
 @router.get("/api/versions")
@@ -135,6 +166,12 @@ class LeaseBody(BaseModel):
 def buffer_acquire(body: LeaseBody, user=Depends(require_user)) -> dict[str, Any]:
     ok, reason = buffer_lock.registry.try_acquire(body.token, body.loom_id, body.holder)
     return {"ok": ok, "reason": reason, "leases": buffer_lock.registry.snapshot()}
+
+
+@router.post("/api/loom/buffer/release")
+def buffer_release(body: LeaseBody, user=Depends(require_user)) -> dict[str, Any]:
+    ok = buffer_lock.registry.release(body.token, body.loom_id)
+    return {"ok": ok, "leases": buffer_lock.registry.snapshot()}
 
 
 @router.get("/api/loom/sessions")

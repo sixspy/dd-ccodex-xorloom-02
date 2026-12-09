@@ -22,7 +22,7 @@ def ensure_parent(path: Path) -> None:
 def connect() -> sqlite3.Connection:
     path = db_path()
     ensure_parent(path)
-    conn = sqlite3.connect(str(path), check_same_thread=False)
+    conn = sqlite3.connect(str(path), check_same_thread=False, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS scrap_blocks (
     feed_id INTEGER,
     reason_code TEXT NOT NULL,
     detail TEXT,
+    status TEXT NOT NULL DEFAULT 'boxed',
     boxed_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -120,10 +121,18 @@ def init_schema(conn: sqlite3.Connection | None = None) -> None:
     c = conn or connect()
     try:
         c.executescript(SCHEMA_SQL)
+        _migrate_scrap_status(c)
         c.commit()
     finally:
         if own:
             c.close()
+
+
+def _migrate_scrap_status(c: sqlite3.Connection) -> None:
+    """旧库补 status 列 — 草稿/入匣两态，保持既有行为默认 boxed。"""
+    cols = {row["name"] for row in c.execute("PRAGMA table_info(scrap_blocks)").fetchall()}
+    if "status" not in cols:
+        c.execute("ALTER TABLE scrap_blocks ADD COLUMN status TEXT NOT NULL DEFAULT 'boxed'")
 
 
 @contextmanager

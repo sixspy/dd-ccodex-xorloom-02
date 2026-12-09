@@ -30,14 +30,14 @@ def store_feed(label: str, raw: bytes) -> int:
         conn.close()
 
 
-def build_trace_from_feed(feed_id: int) -> dict[str, Any]:
+def build_trace_from_feed(feed_id: int, buffer_cap: int | None = None) -> dict[str, Any]:
     conn = db.connect()
     try:
         row = conn.execute("SELECT raw_hex FROM comb_feeds WHERE id=?", (feed_id,)).fetchone()
         if not row:
             return {"ok": False, "error": "feed_missing"}
         raw = hex_to_bytes(row["raw_hex"])
-        parsed = parse_comb_buffer(raw)
+        parsed = parse_comb_buffer(raw, buffer_cap=buffer_cap)
         teeth = [
             {
                 "index": t.index,
@@ -65,6 +65,16 @@ def build_trace_from_feed(feed_id: int) -> dict[str, Any]:
             "scrap_reasons": parsed.scrap_reasons,
             "trailing_garbage_len": len(parsed.trailing_garbage),
             "parse_ok": parsed.ok,
+            "cursor": {
+                "start_offset": parsed.cursor_trace.start_offset if parsed.cursor_trace else None,
+                "end_offset": parsed.cursor_trace.end_offset if parsed.cursor_trace else None,
+                "advanced": parsed.cursor_trace.advanced if parsed.cursor_trace else 0,
+                "pinned": parsed.cursor_trace.pinned if parsed.cursor_trace else False,
+                "halted_by": parsed.cursor_trace.halted_by if parsed.cursor_trace else None,
+                "halt_at": parsed.cursor_trace.halt_at if parsed.cursor_trace else None,
+                "negative_advance": parsed.cursor_trace.negative_advance if parsed.cursor_trace else 0,
+            },
+            "rejected_width": parsed.rejected_width,
         }
         conn.execute(
             "INSERT INTO cut_traces(feed_id, tooth_count, spindle_id, summary_json, preview_ok) VALUES (?,?,?,?,?)",

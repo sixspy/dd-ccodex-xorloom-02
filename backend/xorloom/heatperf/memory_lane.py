@@ -32,9 +32,15 @@ def lane_spike_count(points: list[MemoryLanePoint], threshold: int = 0xE0) -> in
 
 
 def estimate_mem_kb_from_points(points: list[MemoryLanePoint], block_width: int) -> int:
-    """粗估：用于演示板，非真实 OS 采样。"""
-    if not points or block_width <= 0:
-        return 0
+    """粗估：用于演示板，非真实 OS 采样。
+
+    负块宽是拒收面：不得因为 `block_width <= 0` 反推成 0 kb 的「稳定绿」。
+    """
+    if block_width <= 0:
+        # 负宽不产生可结算内存读数，返回哨兵负值让上游拒绝标绿。
+        return -1
+    if not points:
+        return block_width * 4
     base = block_width * 4
     spikes = lane_spike_count(points)
     return base + spikes * 32
